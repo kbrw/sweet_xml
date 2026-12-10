@@ -48,31 +48,24 @@ defmodule SweetXml.Options do
           ets = :xmerl_scan.rules_state(state)
 
           case :ets.lookup(ets, {context, name}) do
-            [] -> :undefined
-            [{_, value}] -> value
+            [] ->
+              :undefined
+
+            [{_, value}] ->
+              if context in [:entity, :parameter_entity] and name not in entities do
+                raise exception_module, message: "DTD not allowed: #{name}"
+              end
+
+              value
           end
       end
 
       write = fn
-        :entity = context, name, value, state ->
-          _ =
-            case name in entities do
-              true ->
-                ets = :xmerl_scan.rules_state(state)
-
-                _ =
-                  case :ets.lookup(ets, {context, name}) do
-                    [] -> :ets.insert(ets, {{context, name}, value})
-                    _ -> :ok
-                  end
-
-              false ->
-                raise exception_module, message: "DTD not allowed: #{name}"
-            end
-
-          state
-
         context, name, value, state ->
+          if context in [:entity, :parameter_entity] and name not in entities do
+            raise exception_module, message: "DTD not allowed: #{name}"
+          end
+
           ets = :xmerl_scan.rules_state(state)
 
           _ =
