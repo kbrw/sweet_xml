@@ -915,31 +915,38 @@ defmodule SweetXml do
   defp split_by_whitespace(enum) do
     reducer = fn
       :last, prev ->
-        {[:erlang.binary_to_list(prev)], :done}
+        bin = prev |> Enum.reverse() |> :erlang.iolist_to_binary()
+        {[:erlang.binary_to_list(bin)], :done}
+
+      "", prev ->
+        {[], prev}
 
       bin, prev ->
-        bin = if prev === "", do: bin, else: IO.iodata_to_binary([prev, bin])
+        min_idx = if prev == [], do: 1, else: 0
 
-        case split_last_whitespace(bin) do
-          :white_bin -> {[], bin}
-          {head, tail} -> {[:erlang.binary_to_list(head)], tail}
+        case split_last_whitespace(byte_size(bin) - 1, bin, min_idx) do
+          :white_bin ->
+            {[], [bin | prev]}
+
+          {head, tail} ->
+            chunk = prev |> Enum.reverse([head]) |> :erlang.iolist_to_binary()
+            next_prev = if tail === "", do: [], else: [tail]
+            {[:erlang.binary_to_list(chunk)], next_prev}
         end
     end
 
-    Stream.concat(enum, [:last]) |> Stream.transform("", reducer)
+    Stream.concat(enum, [:last]) |> Stream.transform([], reducer)
   end
 
-  defp split_last_whitespace(bin), do: split_last_whitespace(byte_size(bin) - 1, bin)
-  defp split_last_whitespace(0, _), do: :white_bin
+  defp split_last_whitespace(idx, _bin, min_idx) when idx < min_idx, do: :white_bin
 
-  defp split_last_whitespace(size, bin) do
-    case bin do
-      <<_::binary-size(^size), h>> <> tail when h == ?\s or h == ?\n or h == ?\r or h == ?\t ->
-        {head, _} = :erlang.split_binary(bin, size + 1)
-        {head, tail}
+  defp split_last_whitespace(idx, bin, min_idx) do
+    case :binary.at(bin, idx) do
+      h when h in [?\s, ?\n, ?\r, ?\t] ->
+        :erlang.split_binary(bin, idx + 1)
 
       _ ->
-        split_last_whitespace(size - 1, bin)
+        split_last_whitespace(idx - 1, bin, min_idx)
     end
   end
 

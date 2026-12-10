@@ -605,4 +605,35 @@ defmodule SweetXmlTest do
     assert doc |> xpath(~x"//product[@id=\"integer\"]/price/text()"f) == 3.0
     assert doc |> xpath(~x"//product[@id=\"zero\"]/price/text()"f) == 0.0
   end
+
+  test "stream_tags handles many chunks without whitespace and empty chunks" do
+    body = String.duplicate("a", 500)
+
+    chunks =
+      ["", "<root><item>", body] ++
+        List.duplicate("x", 500) ++ ["</item><item> ", "ok</item></root>"]
+
+    items =
+      chunks
+      |> stream_tags(:item)
+      |> Enum.map(fn {:item, elem} -> xpath(elem, ~x"./text()"s) end)
+
+    assert items == [body <> String.duplicate("x", 500), " ok"]
+  end
+
+  test "stream_tags handles standalone CR chunk before LF and single CR-terminated chunk" do
+    items =
+      ["<root><item>a</item><item> ", "\r", "\n</item></root>"]
+      |> stream_tags(:item)
+      |> Enum.map(fn {:item, elem} -> xpath(elem, ~x"./text()"s) end)
+
+    assert items == ["a", " \n"]
+
+    assert [{:item, elem}] =
+             ["<root><item>a</item></root>\r"]
+             |> stream_tags!(:item)
+             |> Enum.take(1)
+
+    assert xpath(elem, ~x"./text()"s) == "a"
+  end
 end
