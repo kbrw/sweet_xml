@@ -605,4 +605,58 @@ defmodule SweetXmlTest do
     assert doc |> xpath(~x"//product[@id=\"integer\"]/price/text()"f) == 3.0
     assert doc |> xpath(~x"//product[@id=\"zero\"]/price/text()"f) == 0.0
   end
+
+  test "dtd: :none rejects internal parameter entities even via cached rules" do
+    doc = """
+    <?xml version="1.0"?>
+    <!DOCTYPE root [
+      <!ENTITY % p0 "<!ELEMENT root ANY>">
+      %p0;
+    ]>
+    <root/>
+    """
+
+    parse_opts =
+      try do
+        SweetXml.parse("<root/>", allow_entities: true)
+        [allow_entities: true]
+      rescue
+        FunctionClauseError -> []
+      catch
+        :exit, _ -> []
+      end
+
+    assert_raise RuntimeError, ~r/DTD not allowed: p0/, fn ->
+      SweetXml.parse(doc, [dtd: :none] ++ parse_opts)
+    end
+
+    assert {:xmlElement, :root, :root, _, _, _, _, _, _, _, _, _} =
+             SweetXml.parse(doc, [dtd: [only: :p0]] ++ parse_opts)
+
+    # Even if a shared ETS rules table cached an entity previously, the rules
+    # read callback enforces dtd: :none directly before returning cached entries.
+    ets = :ets.new(:cached_dtd_rules, [])
+
+    SweetXml.parse(
+      "<?xml version=\"1.0\"?><!DOCTYPE root [<!ENTITY p0 \"expanded\">]><root/>",
+      [rules: ets] ++ parse_opts
+    )
+
+    assert_raise RuntimeError, ~r/DTD not allowed: p0/, fn ->
+      SweetXml.parse("<root>&p0;</root>", [dtd: :none, rules: ets] ++ parse_opts)
+    end
+
+    :ets.insert(ets, {{:parameter_entity, :p0}, ~c"<!ELEMENT root ANY>"})
+
+    assert_raise RuntimeError, ~r/DTD not allowed: p0/, fn ->
+      SweetXml.parse(
+        "<?xml version=\"1.0\"?><!DOCTYPE root [%p0;]><root/>",
+        [dtd: :none, rules: ets] ++ parse_opts
+      )
+    end
+
+    assert_raise SweetXml.XmerlFatal, fn ->
+      SweetXml.stream_tags!("<root>&unknown;</root>", :root, dtd: :none) |> Enum.to_list()
+    end
+  end
 end
